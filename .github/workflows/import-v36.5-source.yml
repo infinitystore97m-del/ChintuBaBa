@@ -9,10 +9,9 @@ on:
 
 permissions:
   contents: write
-  actions: write
 
 concurrency:
-  group: chintubaba-source-import-${{ github.ref }}
+  group: chintubaba-source-import-${github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -31,10 +30,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BEFORE='${{ github.event.before }}'
-          AFTER='${{ github.sha }}'
+          BEFORE='${github.event.before }}'
+          AFTER='${github.sha }}'
           if [[ "$BEFORE" =~ ^0+$ ]]; then BEFORE="$(git rev-parse HEAD^)"; fi
-          mapfile -t ARCHIVES < <(git diff --name-only "$BEFORE" "$AFTER" | grep -E '^imports/.+\\.zip$' || true)
+          mapfile -t ARCHIVES < <(git diff --name-only "$BEFORE" "$AFTER" | grep -E '^imports/.+\.zip$' || true)
           if [[ "${#ARCHIVES[@]}" -ne 1 ]]; then
             echo '::error::Upload exactly one ZIP file inside the existing imports folder.'
             exit 1
@@ -42,7 +41,7 @@ jobs:
           ARCHIVE="${ARCHIVES[0]}"
           test -s "$ARCHIVE"
           unzip -t "$ARCHIVE"
-          if unzip -Z1 "$ARCHIVE" | grep -Eiq '(^|/)(\\.env(\\..*)?|[^/]+\\.env|[^/]+\\.(jks|keystore)|[^/]*(credentials|secret)[^/]*\\.(env|json|txt)|google-services\\.json)$'; then
+          if unzip -Z1 "$ARCHIVE" | grep -Eiq '(^|/)(\.env(\..*)?|[^/]+\.env|[^/]+\.(jks|keystore)|[^/]*(credentials|secret)[^/]*\.(env|json|txt)|google-services\.json)$'; then
             echo '::error::ZIP contains credentials or signing material. Remove them before upload.'
             exit 1
           fi
@@ -69,7 +68,7 @@ jobs:
           with zipfile.ZipFile(archive) as z:
               for item in z.infolist():
                   name = item.filename
-                  if name.startswith('/') or '\\\\' in name or any(part == '..' for part in name.split('/')):
+                  if name.startswith('/') or '\\' in name or any(part == '..' for part in name.split('/')):
                       raise SystemExit('Unsafe path in source ZIP')
                   mode = item.external_attr >> 16
                   if (mode & 0o170000) == 0o120000:
@@ -105,16 +104,16 @@ jobs:
 
       - name: Start the signed APK build
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          CODE="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \\
-            --request POST \\
-            --header 'Accept: application/vnd.github+json' \\
-            --header "Authorization: Bearer $GH_TOKEN" \\
-            --header 'X-GitHub-Api-Version: 2022-11-28' \\
-            --header 'Content-Type: application/json' \\
-            --data '{"ref":"main"}' \\
+          CODE="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --request POST \
+            --header 'Accept: application/vnd.github+json' \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --header 'Content-Type: application/json' \
+            --data '{"ref":"main"}' \
             'https://api.github.com/repos/infinitystore97m-del/ChintuBaBa/actions/workflows/android-apk.yml/dispatches')"
           test "$CODE" = '204' || { echo "::error::APK workflow dispatch failed (HTTP $CODE)"; exit 1; }
           echo 'Signed Android APK build dispatched.'
