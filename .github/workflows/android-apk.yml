@@ -1,102 +1,93 @@
-name: ChintuBaBa — signed Android release
+name: ChintuBaBa — signed Android APK and web updates
 
 on:
   push:
     branches: [main]
     paths-ignore:
       - 'imports/**'
-      - '.github/**'
       - '**/*.md'
       - 'README*'
   workflow_dispatch:
-    inputs:
-      release_scope:
-        description: 'full-app includes the web release bundle; app-only publishes only the signed APK from current source'
-        required: true
-        type: choice
-        default: full-app
-        options:
-          - full-app
-          - app-only
 
 permissions:
-  contents: read
+  contents: write
+  id-token: write
 
 concurrency:
   group: chintubaba-android-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  build-and-publish:
-    name: Test, sign, and publish the complete APK
+  build:
+    if: ${{ hashFiles('package.json') != '' }}
+    name: Test, sign, and publish ChintuBaBa
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Checkout full source
-        uses: actions/checkout@v7
-
-      - name: Confirm complete source is present
-        run: |
-          test -s package.json
-          test -s package-lock.json
-          test -s index.html
-          test -s astro-engine.js
-          test -s capacitor.config.json
-          test -s android/app/build.gradle
-          test -s android/gradlew
-          test -s scripts/build-android-release.sh
-          test -s scripts/upload-apk-to-supabase.mjs
-          test -d assets
-          test -d vendor
-          test -d supabase/functions
-          test -d supabase/migrations
-          test -d tests
+      - name: Checkout complete source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
+
+      - name: Classify native and web-only changes
+        id: classify
+        env:
+          GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
+        run: node scripts/classify-release.mjs
 
       - name: Set up Java 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
-      - name: Install required Android platform and build tools
+      - name: Install Android platform and build tools
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Validate all encrypted release secrets
-        env:
-          KEY_BASE64: ${{ secrets.CHINTUBABA_KEYSTORE_BASE64 }}
-          KEY_ALIAS: ${{ secrets.CHINTUBABA_KEYSTORE_ALIAS }}
-          STORE_PASSWORD: ${{ secrets.CHINTUBABA_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.CHINTUBABA_KEY_PASSWORD }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      - name: Fetch signing key from the protected Supabase Vault
+        shell: bash
         run: |
-          test -n "$KEY_BASE64" || { echo "::error::Missing CHINTUBABA_KEYSTORE_BASE64"; exit 1; }
-          test -n "$KEY_ALIAS" || { echo "::error::Missing CHINTUBABA_KEYSTORE_ALIAS"; exit 1; }
-          test -n "$STORE_PASSWORD" || { echo "::error::Missing CHINTUBABA_STORE_PASSWORD"; exit 1; }
-          test -n "$KEY_PASSWORD" || { echo "::error::Missing CHINTUBABA_KEY_PASSWORD"; exit 1; }
-          test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "::error::Missing SUPABASE_SERVICE_ROLE_KEY"; exit 1; }
-
-      - name: Restore and verify original Android signing identity
-        env:
-          RELEASE_KEY_BASE64: ${{ secrets.CHINTUBABA_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.CHINTUBABA_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.CHINTUBABA_KEYSTORE_ALIAS }}
-        run: |
+          set -euo pipefail
+          set +x
+          OIDC_RESPONSE="$(curl --fail --silent --show-error \
+            --header "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=chintubaba-release")"
+          OIDC_TOKEN="$(jq -er '.value' <<< "$OIDC_RESPONSE")"
+          BUNDLE="$(curl --fail --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer $OIDC_TOKEN" \
+            --header 'Content-Type: application/json' \
+            --data '{"action":"release-bundle"}' \
+            'https://kdtlhsyeajouwocetzsj.supabase.co/functions/v1/chintubaba-release-secrets')"
+          KEY_BASE64="$(jq -er '.keystoreBase64' <<< "$BUNDLE")"
+          KEY_ALIAS="$(jq -er '.alias' <<< "$BUNDLE")"
+          STORE_PASSWORD="$(jq -er '.storePassword' <<< "$BUNDLE")"
+          KEY_PASSWORD="$(jq -er '.keyPassword' <<< "$BUNDLE")"
           mkdir -p "$RUNNER_TEMP/chintubaba-signing"
-          printf '%s' "$RELEASE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/chintubaba-signing/chintubaba-release.jks"
-          chmod 600 "$RUNNER_TEMP/chintubaba-signing/chintubaba-release.jks"
-          ACTUAL_FINGERPRINT="$(keytool -list -v -keystore "$RUNNER_TEMP/chintubaba-signing/chintubaba-release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" | awk -F': ' '/SHA256:/{gsub(":", "", $2); gsub(" ", "", $2); print toupper($2); exit}')"
+          KEY_FILE="$RUNNER_TEMP/chintubaba-signing/chintubaba-release.jks"
+          printf '%s' "$KEY_BASE64" | base64 --decode > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          echo "::add-mask::$STORE_PASSWORD"
+          echo "::add-mask::$KEY_PASSWORD"
+          echo "::add-mask::$KEY_BASE64"
+          ACTUAL_FINGERPRINT="$(keytool -list -v -keystore "$KEY_FILE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" | awk -F': ' '/SHA256:/{gsub(":", "", $2); gsub(" ", "", $2); print toupper($2); exit}')"
           EXPECTED_FINGERPRINT="D5927F32B23A91691A7ED51D364038B23002547C1BF65C85F7A56C2F9E479758"
-          test "$ACTUAL_FINGERPRINT" = "$EXPECTED_FINGERPRINT" || { echo "::error::The Android signing certificate does not match the original ChintuBaBa key"; exit 1; }
+          test "$ACTUAL_FINGERPRINT" = "$EXPECTED_FINGERPRINT" || { echo '::error::Signing certificate does not match the original ChintuBaBa key'; exit 1; }
+          {
+            echo "CHINTUBABA_KEYSTORE_FILE=$KEY_FILE"
+            echo "CHINTUBABA_KEYSTORE_ALIAS=$KEY_ALIAS"
+            echo "CHINTUBABA_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "CHINTUBABA_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
 
       - name: Install exact locked dependencies
         run: npm ci
@@ -107,44 +98,65 @@ jobs:
           npm run check
           npm run release:check
 
-      - name: Build and verify the complete signed APK
+      - name: Build and verify the signed APK
         env:
-          CHINTUBABA_KEYSTORE_FILE: ${{ runner.temp }}/chintubaba-signing/chintubaba-release.jks
-          CHINTUBABA_KEYSTORE_ALIAS: ${{ secrets.CHINTUBABA_KEYSTORE_ALIAS }}
-          CHINTUBABA_STORE_PASSWORD: ${{ secrets.CHINTUBABA_STORE_PASSWORD }}
-          CHINTUBABA_KEY_PASSWORD: ${{ secrets.CHINTUBABA_KEY_PASSWORD }}
-          APK_DOWNLOAD_BASE_URL: https://kdtlhsyeajouwocetzsj.supabase.co/storage/v1/object/public/android-releases
+          APK_DOWNLOAD_URL: https://github.com/infinitystore97m-del/ChintuBaBa/releases/latest/download/ChintuBaBa.apk
         run: npm run release:android
 
-      - name: Publish APK, checksum, and manifest to existing Supabase bucket
-        env:
-          SUPABASE_URL: https://kdtlhsyeajouwocetzsj.supabase.co
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: node scripts/upload-apk-to-supabase.mjs
+      - name: Stage signed APK release assets
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          cp dist/downloads/ChintuBaBa.apk release-artifacts/
+          cp dist/downloads/apk-release.json release-artifacts/
+          cp dist/downloads/ChintuBaBa.apk.sha256 release-artifacts/
 
-      - name: Upload APK and web bundle artifact
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.release_scope != 'app-only' }}
-        uses: actions/upload-artifact@v7
+      - name: Create OTA web bundle for web-only changes
+        if: ${{ steps.classify.outputs.native_changed == 'false' }}
+        env:
+          OTA_VERSION: ${{ steps.classify.outputs.ota_version }}
+        run: |
+          set -euo pipefail
+          OTA_SOURCE="$RUNNER_TEMP/chintubaba-ota"
+          mkdir -p "$OTA_SOURCE"
+          rsync -a dist/ "$OTA_SOURCE/" --exclude='downloads/'
+          npx --yes @capgo/cli@latest bundle zip com.chintubaba.jyotish \
+            --path "$OTA_SOURCE" \
+            --bundle "$OTA_VERSION" \
+            --name ChintuBaBa-WebBundle \
+            --json
+          ZIP_PATH="$(find "$GITHUB_WORKSPACE" "$RUNNER_TEMP" -maxdepth 5 -type f -name 'ChintuBaBa-WebBundle*.zip' -print -quit)"
+          test -n "$ZIP_PATH" && test -s "$ZIP_PATH"
+          cp "$ZIP_PATH" release-artifacts/ChintuBaBa-WebBundle.zip
+          sha256sum release-artifacts/ChintuBaBa-WebBundle.zip
+
+      - name: Prepare release metadata and notes
+        env:
+          NATIVE_UPDATE_REQUIRED: ${{ steps.classify.outputs.native_changed }}
+          OTA_ENABLED: ${{ steps.classify.outputs.native_changed == 'false' }}
+          OTA_VERSION: ${{ steps.classify.outputs.ota_version }}
+          MINIMUM_NATIVE_VERSION_CODE: ${{ steps.classify.outputs.minimum_native_version_code }}
+        run: node scripts/create-release-notes.mjs
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
         with:
           name: ChintuBaBa-release-${{ github.run_number }}
           path: |
-            release-artifacts/ChintuBaBa.apk
-            release-artifacts/apk-release.json
-            release-artifacts/ChintuBaBa.apk.sha256
+            release-artifacts/*
+            release-notes.md
             deploy/htdocs/**
           if-no-files-found: error
           include-hidden-files: true
-          retention-days: 3
+          retention-days: 30
 
-      - name: Upload APK-only artifact
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_scope == 'app-only' }}
-        uses: actions/upload-artifact@v7
+      - name: Publish signed APK and optional OTA web bundle
+        uses: softprops/action-gh-release@v2
         with:
-          name: ChintuBaBa-APK-only-${{ github.run_number }}
-          path: |
-            release-artifacts/ChintuBaBa.apk
-            release-artifacts/apk-release.json
-            release-artifacts/ChintuBaBa.apk.sha256
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
+          tag_name: chintubaba-v${{ steps.classify.outputs.ota_version }}
+          name: ChintuBaBa ${{ steps.classify.outputs.ota_version }}
+          target_commitish: ${{ github.sha }}
+          body_path: release-notes.md
+          generate_release_notes: false
+          make_latest: true
+          files: release-artifacts/*
