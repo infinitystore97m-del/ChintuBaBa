@@ -3,8 +3,27 @@ name: ChintuBaBa — signed Android release
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'imports/**'
+    paths:
+      - '**/*.html'
+      - '**/*.js'
+      - '**/*.mjs'
+      - '**/*.cjs'
+      - '**/*.css'
+      - '**/*.ts'
+      - '**/*.tsx'
+      - '**/*.jsx'
+      - '**/*.json'
+      - '**/*.gradle'
+      - '**/*.kts'
+      - '**/*.java'
+      - '**/*.kt'
+      - '**/*.xml'
+      - '**/*.properties'
+      - '**/*.sh'
+      - '**/*.svg'
+      - '**/*.png'
+      - '**/*.webp'
+      - '.htaccess'
   workflow_dispatch:
     inputs:
       release_scope:
@@ -26,7 +45,6 @@ concurrency:
 jobs:
   build-and-publish:
     name: Test, sign, and publish the complete APK
-    if: ${{ hashFiles('package.json', 'package-lock.json', 'android/app/build.gradle') != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
