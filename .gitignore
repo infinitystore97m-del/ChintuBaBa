@@ -1,0 +1,14 @@
+node_modules/
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+supabase/.temp/
+.DS_Store
+
+# Android release credentials (never commit these files)
+keystores/
+*.jks
+*.keystore
+local.properties
+.env.release
