@@ -1,31 +1,44 @@
-# ChintuBaBa V36.5 — Supabase APK release pipeline
+# ChintuBaBa V36.5 — APK release pipeline
 
-## Existing Supabase storage
+## Existing storage (preserve it)
 
-Use the existing Supabase project `astro` (ref `kdtlhsyeajouwocetzsj`). Its public bucket `android-releases` already exists with a 50 MiB object limit and the required APK, JSON, and text MIME types. The release workflow only uploads APK, checksum, and manifest objects to this bucket. It does not create, delete, or modify buckets, tables, policies, payment functions, or user data.
+Use Supabase project astro (ref kdtlhsyeajouwocetzsj). Its existing public bucket android-releases already has a 50 MiB object limit and allows APK, JSON manifest, and checksum content types. The release workflow uploads to this bucket; it does not delete or recreate the bucket and does not change tables, RLS policies, Auth, payment functions, or user records.
 
-## Automatic build behavior
+## Release behavior
 
-Every push to `main` triggers the full signed APK build, regardless of whether the change was in the website, Android project, Supabase source, assets, or tests. The same workflow can also be started manually with `full-app` or `app-only`; both produce a complete APK from the current repository state.
+- Every push to main, other than the initial archive upload under imports/, runs a full Android APK build.
+- The manual full-app option publishes a complete APK plus the build's web deployment bundle artifact.
+- The manual app-only option still builds the complete current APK but exposes only the APK, manifest, and checksum as the workflow artifact.
+- A private repository works with the same GitHub Actions workflow. No GitHub Pro subscription is required; usage remains subject to GitHub Free included Actions quota and spending controls.
 
-The app checks the public `apk-release.json` manifest and only accepts a real APK from the exact approved Supabase bucket/path with a valid SHA-256 checksum and package/version metadata. Android still requires the user to approve installation of a downloaded APK; an app or website cannot silently replace the installed native package.
+## First-time repository import
+
+Upload the supplied archive ChintuBaBa_V36_5_Supabase_Release_Pipeline_Source.zip to this exact repository path:
+
+imports/ChintuBaBa_V36_5_Supabase_Release_Pipeline_Source.zip
+
+The import-v36.5-source.yml workflow verifies the expected SHA-256, checks ZIP integrity and rejects signing secrets, then extracts the entire source tree without overwriting the active release workflow or repo-level safety docs. It commits the source, then explicitly dispatches android-apk.yml because a workflow commit made with GITHUB_TOKEN does not automatically trigger every other push workflow.
 
 ## Required GitHub Actions repository secrets
 
 Add these in GitHub Repository → Settings → Secrets and variables → Actions:
 
-- `CHINTUBABA_KEYSTORE_BASE64` — Base64 of the original `ChintuBaBa_Android_Release_Key.jks`.
-- `CHINTUBABA_KEYSTORE_ALIAS` — `chintubaba`.
-- `CHINTUBABA_STORE_PASSWORD` — from the separate release credentials file.
-- `CHINTUBABA_KEY_PASSWORD` — from the separate release credentials file.
-- `SUPABASE_SERVICE_ROLE_KEY` — the server-side service-role key for project `kdtlhsyeajouwocetzsj`.
+- CHINTUBABA_KEYSTORE_BASE64
+- CHINTUBABA_KEYSTORE_ALIAS (chintubaba)
+- CHINTUBABA_STORE_PASSWORD
+- CHINTUBABA_KEY_PASSWORD
+- SUPABASE_SERVICE_ROLE_KEY (server-side uploader only; never place it in website JavaScript or the APK)
 
-Do not commit or paste the keystore, passwords, service-role key, or `.env.release` to the repository. The source ZIP and local signing bundle are deliberately separate.
+Use the original key from the separate signing bundle. The workflow compares its SHA-256 certificate fingerprint to the recorded ChintuBaBa first-release certificate and stops if it does not match. Do not create or rotate a signing key casually.
 
-## Free-plan operation
+## Supabase publication
 
-GitHub Free supports Actions on private repositories with included usage. Standard Linux runner minutes beyond the monthly included allowance may incur usage charges, so keep the repository's Actions budget set to stop usage at the selected limit. No GitHub Pro subscription is required for this workflow.
+The CI uploader validates the release manifest, package ID, storage path, APK byte count and SHA-256. It uploads a unique versioned APK object and checksum before replacing apk-release.json, so clients are not pointed at a release until the APK is present. Objects over the existing 50 MiB bucket limit are rejected, not silently truncated.
 
-## Important source-import state
+## Installed app updates
 
-The original source archive must be imported in full before this workflow can build. Do not treat a repository containing only the release README/workflow as a complete source project. Required source includes `package.json`, `package-lock.json`, `index.html`, `astro-engine.js`, `vendor/`, `assets/`, `android/`, `supabase/`, `tests/`, and the release scripts.
+The V36.5 app can check the published manifest and offer the latest full APK. Android requires user approval to install it. V36.5 does not include a Capacitor OTA updater; website source changes therefore cause a new APK release, but do not silently replace web assets already installed in an old APK. OTA web-bundle delivery requires a future native update that installs and tests a Capacitor 7-compatible updater plugin. Native plugin, Java/Kotlin, permission, manifest or Gradle changes require a full signed APK.
+
+## Do not change unrelated Supabase resources
+
+Do not run the historical migration directory against the live production project. This release pipeline only uses the existing bucket and release publisher. Preserve all tables, Edge Functions, payment settings, Auth settings, RLS policies, and stored user data.
