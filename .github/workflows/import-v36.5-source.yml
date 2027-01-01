@@ -1,0 +1,93 @@
+name: Import ChintuBaBa V36.5 source archive
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'imports/ChintuBaBa_V36_5_Supabase_Release_Pipeline_Source.zip'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: chintubaba-source-import-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  import-source:
+    name: Verify and import the complete V36.5 project
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify the exact source archive and exclude secrets
+        env:
+          EXPECTED_SHA256: 7b41c13d7e8976172f07d12249a26ed2857439f805a3d68871347614ded63f89
+        run: |
+          ARCHIVE="imports/ChintuBaBa_V36_5_Supabase_Release_Pipeline_Source.zip"
+          test -s "$ARCHIVE"
+          echo "$EXPECTED_SHA256  $ARCHIVE" | sha256sum --check --status || {
+            echo "::error::The source ZIP checksum does not match the verified V36.5 archive."
+            exit 1
+          }
+          unzip -t "$ARCHIVE"
+          if unzip -Z1 "$ARCHIVE" | grep -Eiq '(^|/)(\.env\.release|[^/]+\.(jks|keystore)|[^/]*Credentials[^/]*\.env|google-services\.json)$'; then
+            echo "::error::Refusing to import an archive containing signing or service credentials."
+            exit 1
+          fi
+          if test -s package.json; then
+            echo "::error::The app source is already present. This one-time importer will not overwrite an initialized project."
+            exit 1
+          fi
+
+      - name: Extract the complete source tree without replacing repo controls
+        run: |
+          mkdir -p "$RUNNER_TEMP/chintubaba-source"
+          unzip -q imports/ChintuBaBa_V36_5_Supabase_Release_Pipeline_Source.zip -d "$RUNNER_TEMP/chintubaba-source"
+          test -s "$RUNNER_TEMP/chintubaba-source/package.json"
+          test -s "$RUNNER_TEMP/chintubaba-source/package-lock.json"
+          test -s "$RUNNER_TEMP/chintubaba-source/android/app/build.gradle"
+          test -s "$RUNNER_TEMP/chintubaba-source/scripts/build-android-release.sh"
+          rsync -a "$RUNNER_TEMP/chintubaba-source/" ./ \
+            --exclude='.git/' \
+            --exclude='.gitignore' \
+            --exclude='README.md' \
+            --exclude='SUPABASE_APK_RELEASE_SETUP.md' \
+            --exclude='.github/workflows/android-apk.yml' \
+            --exclude='.github/workflows/import-v36.5-source.yml' \
+            --exclude='imports/'
+
+      - name: Commit the imported project source
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && {
+            echo "::error::The archive produced no source changes."
+            exit 1
+          }
+          git commit -m "Import complete ChintuBaBa V36.5 source"
+          git push origin HEAD:main
+
+      - name: Dispatch the full signed APK build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RESPONSE_CODE="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --request POST \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            --header "Content-Type: application/json" \
+            --data '{"ref":"main","inputs":{"release_scope":"full-app"}}' \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/android-apk.yml/dispatches")"
+          test "$RESPONSE_CODE" = "204" || {
+            echo "::error::Unable to dispatch the signed APK workflow (HTTP $RESPONSE_CODE)."
+            exit 1
+          }
+          echo "Full ChintuBaBa APK release workflow dispatched."
