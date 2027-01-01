@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: chintubaba-source-import-${{ github.ref }}
@@ -88,6 +89,7 @@ jobs:
             --exclude='imports/' \
             --exclude='keystores/' \
             --exclude='.env.release'
+          rm -f "$ARCHIVE"
 
       - name: Generate an exact lockfile for all pinned dependencies
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
@@ -97,7 +99,7 @@ jobs:
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A -- . ':!imports/*.zip'
+          git add -A
           git diff --cached --quiet && { echo '::error::No source changes found in the uploaded ZIP'; exit 1; }
           git commit -m 'Import ChintuBaBa complete Android and website source'
           git push origin HEAD:main
