@@ -134,7 +134,7 @@ jobs:
             deploy/htdocs/**
           if-no-files-found: error
           include-hidden-files: true
-          retention-days: 30
+          retention-days: 3
 
       - name: Upload APK-only artifact
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_scope == 'app-only' }}
@@ -147,4 +147,4 @@ jobs:
             release-artifacts/ChintuBaBa.apk.sha256
           if-no-files-found: error
           include-hidden-files: true
-          retention-days: 30
+          retention-days: 3
