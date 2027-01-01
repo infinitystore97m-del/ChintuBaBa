@@ -3,27 +3,11 @@ name: ChintuBaBa — signed Android release
 on:
   push:
     branches: [main]
-    paths:
-      - '**/*.html'
-      - '**/*.js'
-      - '**/*.mjs'
-      - '**/*.cjs'
-      - '**/*.css'
-      - '**/*.ts'
-      - '**/*.tsx'
-      - '**/*.jsx'
-      - '**/*.json'
-      - '**/*.gradle'
-      - '**/*.kts'
-      - '**/*.java'
-      - '**/*.kt'
-      - '**/*.xml'
-      - '**/*.properties'
-      - '**/*.sh'
-      - '**/*.svg'
-      - '**/*.png'
-      - '**/*.webp'
-      - '.htaccess'
+    paths-ignore:
+      - 'imports/**'
+      - '.github/**'
+      - '**/*.md'
+      - 'README*'
   workflow_dispatch:
     inputs:
       release_scope:
