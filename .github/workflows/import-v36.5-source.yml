@@ -1,10 +1,11 @@
-name: Import ChintuBaBa V36.5 source archive
+name: Import ChintuBaBa source ZIP
 
 on:
   push:
     branches: [main]
     paths:
-      - 'imports/ChintuBaBa_V36_5_Supabase_Release_Pipeline_Source.zip'
+      - 'imports/**/*.zip'
+      - 'imports/*.zip'
 
 permissions:
   contents: write
@@ -16,78 +17,104 @@ concurrency:
 
 jobs:
   import-source:
-    name: Verify and import the complete V36.5 project
+    name: Import one uploaded source ZIP and start APK build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Verify the exact source archive and exclude secrets
-        env:
-          EXPECTED_SHA256: 6448f48a242fb3a5bff82b413e4c1a7c45f347fb6e2d46486c997f82a9b69834
+      - name: Find and verify the uploaded ZIP
+        id: archive
+        shell: bash
         run: |
-          ARCHIVE="imports/ChintuBaBa_V36_5_Supabase_Release_Pipeline_Source.zip"
+          set -euo pipefail
+          BEFORE='${{ github.event.before }}'
+          AFTER='${{ github.sha }}'
+          if [[ "$BEFORE" =~ ^0+$ ]]; then BEFORE="$(git rev-parse HEAD^)"; fi
+          mapfile -t ARCHIVES < <(git diff --name-only "$BEFORE" "$AFTER" | grep -E '^imports/.+\\.zip$' || true)
+          if [[ "${#ARCHIVES[@]}" -ne 1 ]]; then
+            echo '::error::Upload exactly one ZIP file inside the existing imports folder.'
+            exit 1
+          fi
+          ARCHIVE="${ARCHIVES[0]}"
           test -s "$ARCHIVE"
-          echo "$EXPECTED_SHA256  $ARCHIVE" | sha256sum --check --status || {
-            echo "::error::The source ZIP checksum does not match the verified V36.5 archive."
-            exit 1
-          }
           unzip -t "$ARCHIVE"
-          if unzip -Z1 "$ARCHIVE" | grep -Eiq '(^|/)(\.env\.release|[^/]+\.(jks|keystore)|[^/]*Credentials[^/]*\.env|google-services\.json)$'; then
-            echo "::error::Refusing to import an archive containing signing or service credentials."
+          if unzip -Z1 "$ARCHIVE" | grep -Eiq '(^|/)(\\.env(\\..*)?|[^/]+\\.env|[^/]+\\.(jks|keystore)|[^/]*(credentials|secret)[^/]*\\.(env|json|txt)|google-services\\.json)$'; then
+            echo '::error::ZIP contains credentials or signing material. Remove them before upload.'
             exit 1
           fi
-          if test -s package.json; then
-            echo "::error::The app source is already present. This one-time importer will not overwrite an initialized project."
-            exit 1
-          fi
+          unzip -Z1 "$ARCHIVE" | grep -qx 'package.json'
+          unzip -Z1 "$ARCHIVE" | grep -qx 'android/app/build.gradle'
+          unzip -Z1 "$ARCHIVE" | grep -qx 'scripts/build-android-release.sh'
+          echo "path=$ARCHIVE" >> "$GITHUB_OUTPUT"
 
-      - name: Extract the complete source tree without replacing repo controls
+      - name: Set up Node.js for a fresh dependency lock
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Extract source without replacing repository automation
+        env:
+          ARCHIVE: ${{ steps.archive.outputs.path }}
         run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/chintubaba-source"
-          unzip -q imports/ChintuBaBa_V36_5_Supabase_Release_Pipeline_Source.zip -d "$RUNNER_TEMP/chintubaba-source"
+          python3 - "$ARCHIVE" "$RUNNER_TEMP/chintubaba-source" <<'PY'
+          import os, sys, zipfile
+          archive, target = sys.argv[1:]
+          root = os.path.realpath(target)
+          with zipfile.ZipFile(archive) as z:
+              for item in z.infolist():
+                  name = item.filename
+                  if name.startswith('/') or '\\\\' in name or any(part == '..' for part in name.split('/')):
+                      raise SystemExit('Unsafe path in source ZIP')
+                  mode = item.external_attr >> 16
+                  if (mode & 0o170000) == 0o120000:
+                      raise SystemExit('Symlinks are not allowed in source ZIP')
+                  destination = os.path.realpath(os.path.join(root, name))
+                  if destination != root and not destination.startswith(root + os.sep):
+                      raise SystemExit('Path traversal in source ZIP')
+              z.extractall(root)
+          PY
           test -s "$RUNNER_TEMP/chintubaba-source/package.json"
-          test -s "$RUNNER_TEMP/chintubaba-source/package-lock.json"
           test -s "$RUNNER_TEMP/chintubaba-source/android/app/build.gradle"
-          test -s "$RUNNER_TEMP/chintubaba-source/scripts/build-android-release.sh"
           rsync -a "$RUNNER_TEMP/chintubaba-source/" ./ \
             --exclude='.git/' \
             --exclude='.gitignore' \
             --exclude='README.md' \
-            --exclude='SUPABASE_APK_RELEASE_SETUP.md' \
-            --exclude='.github/workflows/android-apk.yml' \
-            --exclude='.github/workflows/import-v36.5-source.yml' \
-            --exclude='imports/'
+            --exclude='.github/' \
+            --exclude='imports/' \
+            --exclude='keystores/' \
+            --exclude='.env.release'
 
-      - name: Commit the imported project source
+      - name: Generate an exact lockfile for all pinned dependencies
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Commit complete project source
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git diff --cached --quiet && {
-            echo "::error::The archive produced no source changes."
-            exit 1
-          }
-          git commit -m "Import complete ChintuBaBa V36.5 source"
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A -- . ':!imports/*.zip'
+          git diff --cached --quiet && { echo '::error::No source changes found in the uploaded ZIP'; exit 1; }
+          git commit -m 'Import ChintuBaBa complete Android and website source'
           git push origin HEAD:main
 
-      - name: Dispatch the full signed APK build
+      - name: Start the signed APK build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          RESPONSE_CODE="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
-            --request POST \
-            --header "Accept: application/vnd.github+json" \
-            --header "Authorization: Bearer $GH_TOKEN" \
-            --header "X-GitHub-Api-Version: 2022-11-28" \
-            --header "Content-Type: application/json" \
-            --data '{"ref":"main","inputs":{"release_scope":"full-app"}}' \
-            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/android-apk.yml/dispatches")"
-          test "$RESPONSE_CODE" = "204" || {
-            echo "::error::Unable to dispatch the signed APK workflow (HTTP $RESPONSE_CODE)."
-            exit 1
-          }
-          echo "Full ChintuBaBa APK release workflow dispatched."
+          set -euo pipefail
+          CODE="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \\
+            --request POST \\
+            --header 'Accept: application/vnd.github+json' \\
+            --header "Authorization: Bearer $GH_TOKEN" \\
+            --header 'X-GitHub-Api-Version: 2022-11-28' \\
+            --header 'Content-Type: application/json' \\
+            --data '{"ref":"main"}' \\
+            'https://api.github.com/repos/infinitystore97m-del/ChintuBaBa/actions/workflows/android-apk.yml/dispatches')"
+          test "$CODE" = '204' || { echo "::error::APK workflow dispatch failed (HTTP $CODE)"; exit 1; }
+          echo 'Signed Android APK build dispatched.'
