@@ -72,19 +72,18 @@ jobs:
           test -n "$KEY_PASSWORD" || { echo "::error::Missing CHINTUBABA_KEY_PASSWORD"; exit 1; }
           test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "::error::Missing SUPABASE_SERVICE_ROLE_KEY"; exit 1; }
 
-      - name: Restore original Android signing identity
-        env:
-          RELEASE_KEY_BASE64: ${{ secrets.CHINTUBABA_KEYSTORE_BASE64 }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/chintubaba-signing"
-          printf '%s' "$RELEASE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/chintubaba-signing/chintubaba-release.jks"
-          chmod 600 "$RUNNER_TEMP/chintubaba-signing/chintubaba-release.jks"
-          keytool -list -keystore "$RUNNER_TEMP/chintubaba-signing/chintubaba-release.jks" \
-            -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+      - name: Restore and verify original Android signing identity
         env:
           RELEASE_KEY_BASE64: ${{ secrets.CHINTUBABA_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.CHINTUBABA_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.CHINTUBABA_KEYSTORE_ALIAS }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/chintubaba-signing"
+          printf '%s' "$RELEASE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/chintubaba-signing/chintubaba-release.jks"
+          chmod 600 "$RUNNER_TEMP/chintubaba-signing/chintubaba-release.jks"
+          ACTUAL_FINGERPRINT="$(keytool -list -v -keystore "$RUNNER_TEMP/chintubaba-signing/chintubaba-release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr '[:lower:]' '[:upper:]')"
+          EXPECTED_FINGERPRINT="D5927F32B23A91691A7ED51D364038B23002547C1BF65C85F7A56C2F9E479758"
+          test "$ACTUAL_FINGERPRINT" = "$EXPECTED_FINGERPRINT" || { echo "::error::The Android signing certificate does not match the original ChintuBaBa key"; exit 1; }
 
       - name: Install exact locked dependencies
         run: npm ci
