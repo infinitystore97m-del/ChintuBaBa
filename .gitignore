@@ -12,3 +12,10 @@ keystores/
 *.keystore
 local.properties
 .env.release
+.env*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+google-services.json
