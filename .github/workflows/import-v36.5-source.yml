@@ -42,7 +42,7 @@ jobs:
           ARCHIVE="${ARCHIVES[0]}"
           test -s "$ARCHIVE"
           unzip -t "$ARCHIVE"
-          if unzip -Z1 "$ARCHIVE" | grep -Eiq '(^|/)(\.env(\..*)?|[^/]+\.env|[^/]+\.(jks|keystore)|[^/]*(credentials|secret)[^/]*\.(env|json|txt)|google-services\.json)$'; then
+          if unzip -Z1 "$ARCHIVE" | grep -Eiq '(^|/)(\.env(\..*)?|[^/]+\.env|[^/]+\.(jks|keystore|pem|p12|pfx)|[^/]*(credentials|secret)[^/]*\.(env|json|txt)|google-services\.json)$'; then
             echo '::error::ZIP contains credentials or signing material. Remove them before upload.'
             exit 1
           fi
