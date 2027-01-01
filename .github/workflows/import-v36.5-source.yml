@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: chintubaba-source-import-${github.ref }}
+  group: chintubaba-source-import-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -30,8 +30,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BEFORE='${github.event.before }}'
-          AFTER='${github.sha }}'
+          BEFORE='${{ github.event.before }}'
+          AFTER='${{ github.sha }}'
           if [[ "$BEFORE" =~ ^0+$ ]]; then BEFORE="$(git rev-parse HEAD^)"; fi
           mapfile -t ARCHIVES < <(git diff --name-only "$BEFORE" "$AFTER" | grep -E '^imports/.+\.zip$' || true)
           if [[ "${#ARCHIVES[@]}" -ne 1 ]]; then
@@ -104,7 +104,7 @@ jobs:
 
       - name: Start the signed APK build
         env:
-          GH_TOKEN: ${secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           CODE="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
