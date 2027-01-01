@@ -6,4 +6,4 @@ ChintuBaBa_V36_5_Supabase_Release_Pipeline_Source.zip
 
 The upload triggers .github/workflows/import-v36.5-source.yml. That workflow verifies the archive checksum, rejects any signing files or secrets in the ZIP, imports the complete project tree without overwriting the repository's current workflow/safety documentation, commits the files, and dispatches the APK release workflow.
 
-Verified archive SHA-256: 7b41c13d7e8976172f07d12249a26ed2857439f805a3d68871347614ded63f89.
+Verified archive SHA-256: 7576667c99c66f9b523da8ae9e96eb4d3cbb1c95ba76146a4b4adbe94e961353.
