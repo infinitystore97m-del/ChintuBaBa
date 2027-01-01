@@ -26,6 +26,7 @@ concurrency:
 jobs:
   build-and-publish:
     name: Test, sign, and publish the complete APK
+    if: ${{ hashFiles('package.json', 'package-lock.json', 'android/app/build.gradle') != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
