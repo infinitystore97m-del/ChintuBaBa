@@ -27,7 +27,7 @@ jobs:
 
       - name: Verify the exact source archive and exclude secrets
         env:
-          EXPECTED_SHA256: 6686b77d6852a8fa849260f60612a612e21548cda1c8984c7fb3c4e369636174
+          EXPECTED_SHA256: 6448f48a242fb3a5bff82b413e4c1a7c45f347fb6e2d46486c997f82a9b69834
         run: |
           ARCHIVE="imports/ChintuBaBa_V36_5_Supabase_Release_Pipeline_Source.zip"
           test -s "$ARCHIVE"
